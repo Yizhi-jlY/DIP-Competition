@@ -20,7 +20,7 @@
     <div class="card card-pad">
       <h3 style="margin:0 0 6px;font-size:16px">匿名互评 · 份数与分配</h3>
       <p class="small muted" style="margin:0 0 12px">
-        针对已开放互评的任务进行分配。「每人份数」是该任务每位学生要完成的评价数量，保存后需要重新分配才会生效；
+        针对已开放互评的任务进行分配。「每题份数」指每位学生在每张题目图上都要评价的份数（例如填 10 即每张图各评 10 份），保存后需要重新分配才会生效；
         重新分配会清除该任务已有的投票记录。
       </p>
 
@@ -31,7 +31,7 @@
           <table class="data" style="min-width:0">
             <thead>
               <tr>
-                <th>任务</th><th class="num">最终作品</th><th class="num">每人份数</th>
+                <th>任务</th><th class="num">最终作品</th><th class="num">每题份数</th><th class="num">每人合计</th>
                 <th class="num">已分配</th><th class="num">已投票</th><th class="num">进度</th>
               </tr>
             </thead>
@@ -40,20 +40,21 @@
               <tr>
                 <td>
                   <strong>{{ r.task.name }}</strong>
-                  <div class="small muted">{{ r.task.tagline }}</div>
+                  <div class="small muted">共 {{ r.image_count }} 题 · {{ r.task.tagline }}</div>
                 </td>
                 <td class="num">{{ r.stats.finals }}</td>
                 <td class="num">
-                  <input class="input small mono" type="number" name="count_{{ r.task.slug }}"
-                         value="{{ r.count }}" min="0" max="200" step="1" style="width:88px"
-                         aria-label="{{ r.task.name }}每人份数">
+                  <input class="input small mono" type="number" name="per_image_{{ r.task.slug }}"
+                         value="{{ r.per_image }}" min="0" max="100" step="1" style="width:76px"
+                         aria-label="{{ r.task.name }}每题份数">
                 </td>
+                <td class="num mono">{{ r.count }} 份</td>
                 <td class="num">{{ r.stats.assigned }}</td>
                 <td class="num">{{ r.stats.done }}</td>
                 <td class="num">{{ r.stats.progress }}%</td>
               </tr>
               {% empty %}
-              <tr><td colspan="6" class="empty">配置中没有开放互评的任务。</td></tr>
+              <tr><td colspan="7" class="empty">配置中没有开放互评的任务。</td></tr>
               {% endfor %}
             </tbody>
           </table>

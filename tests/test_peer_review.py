@@ -287,7 +287,7 @@ class MultiTaskReviewTests(TestCase):
         self.client.force_login(staff)
         resp = self.client.get(reverse("staff_dashboard"))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "每人份数")
+        self.assertContains(resp, "每题份数")
         self.assertContains(resp, "学生注册")
 
     def test_combined_subjective_board(self):
@@ -681,3 +681,21 @@ class SingleDecolorReviewTests(TestCase):
         self.assertNotIn("主观综合分", csv_text)
         self.assertIn("去色主观得分", csv_text)
         self.assertIn("总分", csv_text)
+
+    def test_staff_per_image_quota_saves_and_allocates_ten_per_image(self):
+        teacher = User.objects.create_user(
+            username="teacher_quota", password="pass12345", is_staff=True
+        )
+        self.client.force_login(teacher)
+        resp = self.client.post(
+            reverse("staff_settings"),
+            {"section": "review", "per_image_decolor": "10"},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        # Workspace 模板里 decolor 有 1 张图 (C01)，乘以 10 = 10；真实 yaml 有 C01/C02 共 2 张图 = 20
+        decolor = get_task("decolor")
+        self.assertEqual(
+            AppSetting.get().review_counts.get("decolor"),
+            10 * len(decolor.images),
+        )

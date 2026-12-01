@@ -241,11 +241,15 @@ def staff_dashboard(request: HttpRequest):
     review_rows = []
     for task in config.review_tasks():
         stats = leaderboard.review_stats(task)
+        total_count = reviews.effective_count(task, config)
+        n_images = max(1, len(task.images))
         review_rows.append(
             {
                 "task": task,
                 "stats": stats,
-                "count": reviews.effective_count(task, config),
+                "count": total_count,
+                "per_image": total_count // n_images,
+                "image_count": len(task.images),
             }
         )
     assigned = sum(r["stats"]["assigned"] for r in review_rows)
@@ -570,26 +574,40 @@ def staff_settings(request: HttpRequest):
 
     if section == "review":
         counts: Dict[str, int] = {}
+        details: List[str] = []
         for task in config.review_tasks():
-            raw = request.POST.get(f"count_{task.slug}")
-            if raw is None or raw == "":
-                continue
-            try:
-                value = int(raw)
-            except (TypeError, ValueError):
-                messages.error(request, f"{task.name}的份数必须是整数。")
-                return redirect("staff_dashboard")
-            if value < 0 or value > 200:
-                messages.error(request, f"{task.name}的份数需在 0–200 之间。")
-                return redirect("staff_dashboard")
-            counts[task.slug] = value
+            n_images = max(1, len(task.images))
+            raw_per_img = request.POST.get(f"per_image_{task.slug}")
+            raw_total = request.POST.get(f"count_{task.slug}")
+            if raw_per_img is not None and raw_per_img != "":
+                try:
+                    per_img = int(raw_per_img)
+                except (TypeError, ValueError):
+                    messages.error(request, f"{task.name}的每题份数必须是整数。")
+                    return redirect("staff_dashboard")
+                if per_img < 0 or per_img > 100:
+                    messages.error(request, f"{task.name}的每题份数需在 0–100 之间。")
+                    return redirect("staff_dashboard")
+                total_val = per_img * n_images
+                counts[task.slug] = total_val
+                details.append(f"{task.short_name}每题 {per_img} 份（每人共 {total_val} 份）")
+            elif raw_total is not None and raw_total != "":
+                try:
+                    value = int(raw_total)
+                except (TypeError, ValueError):
+                    messages.error(request, f"{task.name}的份数必须是整数。")
+                    return redirect("staff_dashboard")
+                if value < 0 or value > 200:
+                    messages.error(request, f"{task.name}的份数需在 0–200 之间。")
+                    return redirect("staff_dashboard")
+                counts[task.slug] = value
+                details.append(f"{task.short_name}每人共 {value} 份")
         setting.review_counts = counts
         setting.save(update_fields=["review_counts", "updated_at"])
         messages.success(
             request,
-            "评价份数已保存：" + "、".join(
-                f"{t.short_name} {counts.get(t.slug, 0)} 份" for t in config.review_tasks()
-            ) + "。修改份数后请重新分配对应任务的互评。",
+            "评价份数已保存：" + ("、".join(details) if details else "未变更")
+            + "。修改份数后请重新分配对应任务的互评。",
         )
 
     elif section == "total":

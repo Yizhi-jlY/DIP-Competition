@@ -72,11 +72,15 @@ def score_rows() -> List[Dict[str, str]]:
             if row.student:
                 decolor_metrics[row.student.id] = {"mean": None, "tie": None}
 
+    denoise_review = config.peer_review.for_task("denoise").enabled
+    has_combined = len(config.review_tasks()) >= 2
     subj = {r.student.id: r for r in leaderboard.subjective_rows(decolor)} if decolor else {}
     subj_denoise = (
-        {r.student.id: r for r in leaderboard.subjective_rows(denoise)} if denoise else {}
+        {r.student.id: r for r in leaderboard.subjective_rows(denoise)}
+        if (denoise and denoise_review)
+        else {}
     )
-    combined = leaderboard.combined_by_student()
+    combined = leaderboard.combined_by_student() if has_combined else {}
     total = leaderboard.total_by_student()
 
     setting = AppSetting.get()
@@ -121,9 +125,10 @@ def score_rows() -> List[Dict[str, str]]:
             row["去噪平均SSIM"] = _fmt(dm.get("tie"), 4)
             row["去噪名次"] = str(obj_rank.get(student.id, ""))
             row["去噪能量预警"] = f"疑似异常({','.join(flagged_keys)})" if flagged_keys else ""
-            sd = subj_denoise.get(student.id)
-            row["去噪主观得分"] = _fmt(sd.score if sd else None, 2)
-            row["去噪主观名次"] = str(sd.rank if sd else "")
+            if denoise_review:
+                sd = subj_denoise.get(student.id)
+                row["去噪主观得分"] = _fmt(sd.score if sd else None, 2)
+                row["去噪主观名次"] = str(sd.rank if sd else "")
 
         if decolor:
             for img in decolor.images:
@@ -149,13 +154,11 @@ def score_rows() -> List[Dict[str, str]]:
             else:
                 row["综合参考分"] = ""
 
-        cr = combined.get(student.id)
-        row["主观综合分"] = _fmt(cr.score if cr else None, 2)
-        row["主观综合名次"] = str(cr.rank) if cr and cr.rank else ""
-        if cr and cr.missing:
-            row["主观综合缺项"] = "、".join(cr.missing)
-        else:
-            row["主观综合缺项"] = ""
+        if has_combined:
+            cr = combined.get(student.id)
+            row["主观综合分"] = _fmt(cr.score if cr else None, 2)
+            row["主观综合名次"] = str(cr.rank) if cr and cr.rank else ""
+            row["主观综合缺项"] = "、".join(cr.missing) if cr and cr.missing else ""
 
         tr = total.get(student.id)
         row["总分"] = _fmt(tr.score if tr else None, 2)

@@ -596,3 +596,88 @@ class ObjectiveRankingTests(TestCase):
         request.user = staff
         self.assertFalse(admin_obj.has_add_permission(request))
         self.assertFalse(admin_obj.has_delete_permission(request))
+
+
+class SingleDecolorReviewTests(TestCase):
+    """仅去色开启主观互评时（去噪不参与主观评价），总排名、教师面板与导出正常自适应。"""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.ws = Workspace(
+            review_tasks={
+                "denoise": {"enabled": False, "comparisons_per_student": 0},
+                "decolor": {"enabled": True, "comparisons_per_student": 2},
+            }
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ws.cleanup()
+        super().tearDownClass()
+
+    def test_total_board_uses_decolor_subjective_and_hides_denoise_subjective(self):
+        from competition.services import export as export_service
+
+        users = []
+        denoise = get_task("denoise")
+        decolor = get_task("decolor")
+        d_base = np.asarray(Image.open(denoise.public_image("D01")))
+        c_rgb = np.asarray(Image.open(decolor.public_image("C01")))
+
+        for i in range(4):
+            user = User.objects.create_user(username=f"2026300{i}", password="pass12345")
+            Profile.objects.create(
+                user=user, student_id=f"2026300{i}", real_name=f"单任务{i}",
+                contest_code=f"S30{i}", must_change_password=False,
+            )
+            d_arr = np.clip(d_base.astype(int) + i * 3, 0, 255).astype(np.uint8)
+            d_sub = Submission(
+                student=user, task="denoise", image_key="D01", is_final=True,
+                width=d_arr.shape[1], height=d_arr.shape[0], channels=3,
+            )
+            d_sub.file.save(f"d_{i}.png", SimpleUploadedFile("d.png", png_bytes(d_arr, "RGB")), save=True)
+            score_submission(d_sub, denoise)
+
+            w = 0.2 + i * 0.08
+            gray = np.clip(
+                w * c_rgb[:, :, 0] + (1 - w) * 0.5 * c_rgb[:, :, 1] + (1 - w) * 0.5 * c_rgb[:, :, 2],
+                0, 255,
+            ).astype(np.uint8)
+            c_sub = Submission(
+                student=user, task="decolor", image_key="C01", is_final=True,
+                width=gray.shape[1], height=gray.shape[0], channels=1,
+            )
+            c_sub.file.save(f"c_{i}.png", SimpleUploadedFile("c.png", png_bytes(gray, "L")), save=True)
+            score_submission(c_sub, decolor)
+            users.append(user)
+
+        reviews.allocate_reviews(decolor, per_student=2, seed=1)
+        for user in users:
+            for assignment in ReviewAssignment.objects.filter(reviewer=user, task="decolor"):
+                reviews.record_vote(assignment, "left")
+
+        rows, pending, _, _ = leaderboard.total_rows()
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(pending, [])
+
+        self.client.force_login(users[0])
+        lb_resp = self.client.get(reverse("leaderboard") + "?board=total")
+        self.assertEqual(lb_resp.status_code, 200)
+        self.assertContains(lb_resp, "总排名")
+        self.assertContains(lb_resp, "去色主观")
+        self.assertNotContains(lb_resp, "denoise-subjective")
+        self.assertNotContains(lb_resp, "综合 · 主观")
+
+        teacher = User.objects.create_user(username="teacher_single", password="pass12345", is_staff=True)
+        self.client.force_login(teacher)
+        staff_resp = self.client.get(reverse("staff_dashboard"))
+        self.assertEqual(staff_resp.status_code, 200)
+        self.assertNotContains(staff_resp, "去噪主观榜")
+        self.assertContains(staff_resp, "去色主观榜")
+
+        csv_text = export_service.scores_csv()
+        self.assertNotIn("去噪主观得分", csv_text)
+        self.assertNotIn("主观综合分", csv_text)
+        self.assertIn("去色主观得分", csv_text)
+        self.assertIn("总分", csv_text)

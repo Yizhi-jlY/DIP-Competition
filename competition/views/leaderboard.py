@@ -19,7 +19,21 @@ def leaderboard_view(request: HttpRequest):
     if board == "decolor-objective":  # 旧链接兼容
         board = "decolor"
     slugs = list(config.task_map())
-    valid = set(slugs) | {f"{slug}-subjective" for slug in slugs} | {"combined", "total"}
+    subjective_slugs = [t.slug for t in config.tasks if config.peer_review.for_task(t.slug).enabled]
+    has_combined = len(subjective_slugs) >= 2
+    has_total = len(config.tasks) >= 2 and len(subjective_slugs) >= 1
+    subjective_label = (
+        "主观综合"
+        if has_combined
+        else (f"{config.task(subjective_slugs[0]).short_name}主观" if subjective_slugs else "主观")
+    )
+
+    valid = (
+        set(slugs)
+        | {f"{slug}-subjective" for slug in subjective_slugs}
+        | ({"combined"} if has_combined else set())
+        | ({"total"} if has_total else set())
+    )
     if board not in valid:
         board = slugs[0] if slugs else "denoise"
 
@@ -30,9 +44,9 @@ def leaderboard_view(request: HttpRequest):
             board_tabs.append(
                 {"slug": f"{task.slug}-subjective", "label": f"{task.short_name} · 主观"}
             )
-    subjective_slugs = [t.slug for t in config.tasks if config.peer_review.for_task(t.slug).enabled]
-    if len(subjective_slugs) >= 2:
+    if has_combined:
         board_tabs.append({"slug": "combined", "label": "综合 · 主观"})
+    if has_total:
         board_tabs.append({"slug": "total", "label": "总排名"})
 
     ctx: Dict[str, object] = {
@@ -42,6 +56,8 @@ def leaderboard_view(request: HttpRequest):
         "denoise": config.task("denoise"),
         "decolor": config.task("decolor"),
         "boards": board_tabs,
+        "has_combined": has_combined,
+        "subjective_label": subjective_label,
     }
 
     if not allowed:

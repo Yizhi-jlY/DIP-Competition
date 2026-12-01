@@ -282,7 +282,7 @@ def staff_dashboard(request: HttpRequest):
             "detail": f"{final_count} 张图像",
         },
         {
-            "label": "两个任务的互评任务均已分配",
+            "label": "互评任务已分配",
             "ok": bool(review_rows) and all(r["stats"]["assigned"] for r in review_rows),
             "detail": "、".join(
                 f"{r['task'].short_name} {r['stats']['assigned']} 条" for r in review_rows
@@ -322,6 +322,12 @@ def staff_dashboard(request: HttpRequest):
             "total_weights": total_weights,
             "total_mode": total_mode,
             "total_modes": leaderboard.TOTAL_MODES,
+            "has_combined": len(review_rows) >= 2,
+            "subjective_label": (
+                "主观综合"
+                if len(review_rows) >= 2
+                else (f"{review_rows[0]['task'].short_name}主观" if review_rows else "主观")
+            ),
             "denoise_panel": _denoise_panel_context(config, setting),
             "energy_panel": _energy_panel_context(config, setting),
         },

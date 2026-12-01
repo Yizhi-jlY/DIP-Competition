@@ -234,7 +234,7 @@ def my_submissions(request: HttpRequest):
                 subjective = row
                 break
 
-    combined_row = leaderboard.combined_by_student().get(request.user.id)
+    combined_row = leaderboard.combined_by_student().get(request.user.id) if len(config.review_tasks()) >= 2 else None
 
     return render_page(
         request,

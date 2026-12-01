@@ -20,7 +20,7 @@
     <div class="card card-pad">
       <h3 style="margin:0 0 6px;font-size:16px">匿名互评 · 份数与分配</h3>
       <p class="small muted" style="margin:0 0 12px">
-        两个任务分别分配、分别排名。「每人份数」是该任务每位学生要完成的评价数量，保存后需要重新分配才会生效；
+        针对已开放互评的任务进行分配。「每人份数」是该任务每位学生要完成的评价数量，保存后需要重新分配才会生效；
         重新分配会清除该任务已有的投票记录。
       </p>
 
@@ -70,21 +70,26 @@
           <button class="btn ghost small" type="submit">分配「{{ r.task.short_name }}」</button>
         </form>
         {% endfor %}
+        {% if review_rows|length >= 2 %}
         <form method="post" action="{% url 'staff_allocate' %}"
-              onsubmit="return confirm('重新分配两个任务的互评任务？所有已有投票都会被清除。');">
+              onsubmit="return confirm('重新分配全部任务的互评任务？所有已有投票都会被清除。');">
           {% csrf_token %}
           <input type="hidden" name="task" value="all">
           <button class="btn small" type="submit">全部分配</button>
         </form>
+        {% endif %}
         <form method="post" action="{% url 'staff_refresh_subjective' %}">
           {% csrf_token %}
           <button class="btn ghost small" type="submit">重算排名（客观 + 主观）</button>
         </form>
         <a class="btn ghost small" href="{% url 'leaderboard' %}?board=denoise">去噪客观榜</a>
         <a class="btn ghost small" href="{% url 'leaderboard' %}?board=decolor">去色客观榜</a>
-        <a class="btn ghost small" href="{% url 'leaderboard' %}?board=denoise-subjective">去噪主观榜</a>
-        <a class="btn ghost small" href="{% url 'leaderboard' %}?board=decolor-subjective">去色主观榜</a>
+        {% for r in review_rows %}
+        <a class="btn ghost small" href="{% url 'leaderboard' %}?board={{ r.task.slug }}-subjective">{{ r.task.short_name }}主观榜</a>
+        {% endfor %}
+        {% if has_combined %}
         <a class="btn ghost small" href="{% url 'leaderboard' %}?board=combined">综合主观榜</a>
+        {% endif %}
       </div>
 
       {% if review_rows %}
@@ -124,7 +129,7 @@
     <div class="card card-pad">
       <h3 style="margin:0 0 10px;font-size:16px">总排名权重</h3>
       <p class="small muted" style="margin:0 0 14px">
-        总排名 = 去噪客观 + 去色客观 + 主观综合，三项先各自折成 0–100 分再线性加权。<br>
+        总排名 = 去噪客观 + 去色客观 + {{ subjective_label|default:"主观综合" }}，三项先各自折成 0–100 分再线性加权。<br>
         三项量纲不同（PSNR 是 dB、E-score 在 0–1、主观分 0–100），所以不能直接相加；
         填任意正数即可，系统按比例归一化（例如 4 / 3 / 3 等于 40% / 30% / 30%）。
       </p>
@@ -159,8 +164,8 @@
                 <td class="num mono">{% widthratio total_weights.decolor 1 100 %}%</td>
               </tr>
               <tr>
-                <td><strong>主观综合</strong></td>
-                <td class="small muted">去噪主观 + 去色主观（各自 BT 拟合）</td>
+                <td><strong>{{ subjective_label|default:"主观综合" }}</strong></td>
+                <td class="small muted">{% if has_combined %}去噪主观 + 去色主观（各自 BT 拟合）{% else %}Bradley–Terry 拟合主观分{% endif %}</td>
                 <td class="num">
                   <input class="input small mono" type="number" name="w_subjective"
                          value="{% widthratio total_weights.subjective 1 100 %}"

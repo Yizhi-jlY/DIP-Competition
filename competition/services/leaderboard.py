@@ -408,7 +408,16 @@ def total_rows():
 
     d_rows, _, _ = objective_rows(denoise) if denoise else ([], [], [])
     c_rows, _, _ = objective_rows(decolor) if decolor else ([], [], [])
-    s_rows, s_pending, _ = combined_subjective_rows()
+    r_tasks = config.review_tasks()
+    if len(r_tasks) >= 2:
+        s_rows, _, _ = combined_subjective_rows()
+        subj_label = "主观综合"
+    elif len(r_tasks) == 1:
+        s_rows = subjective_rows(r_tasks[0])
+        subj_label = f"{r_tasks[0].short_name}主观"
+    else:
+        s_rows = []
+        subj_label = "主观评价"
 
     d_map = {r.student.id: r for r in d_rows if r.student}
     c_map = {r.student.id: r for r in c_rows if r.student}
@@ -466,7 +475,7 @@ def total_rows():
             if decolor and c is None:
                 missing.append(f"{decolor.short_name}客观")
             if s is None:
-                missing.append("主观综合")
+                missing.append(subj_label)
             row.missing = missing
             pending.append(row)
 

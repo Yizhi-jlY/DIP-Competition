@@ -93,7 +93,7 @@
         <span class="badge accent">{{ review_done }} / {{ review_total }}</span>
       </div>
       <p class="small muted" style="margin:8px 0 4px">
-        两个任务分别进行匿名两两比较，不显示姓名、算法与客观指标，左右位置随机。
+        {% if review_progress|length >= 2 %}各任务分别进行{% else %}针对去色任务进行{% endif %}匿名两两比较，不显示姓名、算法与客观指标，左右位置随机。
       </p>
       {% for p in review_progress %}
       <div style="margin-top:10px">
@@ -114,8 +114,13 @@
       <ul class="mini-list">
         <li><span>去噪客观</span>平均 PSNR，同分看 SSIM</li>
         <li><span>去色客观</span>平均 E-score，同分看 CCPR</li>
+        {% if review_progress|length >= 2 %}
         <li><span>两张主观榜</span>Bradley–Terry 拟合</li>
         <li><span>综合榜</span>两张主观榜加权合成</li>
+        {% else %}
+        <li><span>去色主观榜</span>Bradley–Terry 拟合</li>
+        <li><span>总排名</span>去噪 + 去色 + 主观 加权</li>
+        {% endif %}
       </ul>
       <a class="small" href="{% url 'leaderboard' %}">查看全部榜单 →</a>
     </div>

@@ -57,19 +57,22 @@
 <div class="card card-pad">
   <h3 style="margin:0 0 8px;font-size:16px">互评如何进行</h3>
   <ul class="rules small">
-    <li>两个任务分别互评：去噪比较同一张含噪图的两份去噪结果，去色比较同一张彩色原图的两份灰度结果。</li>
+    <li>{% if review_tasks|length >= 2 %}多任务分别互评{% else %}围绕「{{ task.name }}」进行互评{% endif %}：每次展示同一原图的两份匿名结果进行两两比较。</li>
     <li>左右位置随机，不显示姓名、学号、算法名称与客观指标。</li>
     <li>每个任务需要完成多少份，由教师在教师面板中按任务设置。</li>
     <li>不会出现自己的作品，也不会重复评价同一对图像。</li>
-    <li>结果用 Bradley–Terry 偏好模型汇总为 0–100 的主观分，两个任务各自排名。</li>
+    <li>结果用 Bradley–Terry 偏好模型汇总为 0–100 的主观分并生成主观榜。</li>
   </ul>
   <div style="display:flex;gap:10px;flex-wrap:wrap">
     {% if next_pending %}
       <a class="btn small" href="{% url 'review' %}?task={{ next_pending.task.slug }}">继续评价「{{ next_pending.task.short_name }}」</a>
     {% endif %}
-    <a class="btn ghost small" href="{% url 'leaderboard' %}?board=denoise-subjective">查看去噪主观榜</a>
-    <a class="btn ghost small" href="{% url 'leaderboard' %}?board=decolor-subjective">查看去色主观榜</a>
+    {% for r in review_tasks %}
+    <a class="btn ghost small" href="{% url 'leaderboard' %}?board={{ r.task.slug }}-subjective">查看{{ r.task.short_name }}主观榜</a>
+    {% endfor %}
+    {% if review_tasks|length >= 2 %}
     <a class="btn ghost small" href="{% url 'leaderboard' %}?board=combined">查看综合主观榜</a>
+    {% endif %}
   </div>
 </div>
 {% endif %}

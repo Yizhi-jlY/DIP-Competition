@@ -1,4 +1,4 @@
-{% if review_tasks %}
+{% if review_tasks|length > 1 %}
 <div class="tabs review-tabs" style="margin-bottom:16px">
   {% for r in review_tasks %}
   <a href="{% url 'review' %}?task={{ r.task.slug }}" class="{% if r.task.slug == task.slug %}active{% endif %}">

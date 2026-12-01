@@ -1,12 +1,9 @@
-"""教师端：总览、互评分配、主观榜重拟合、运行设置、导出、作品讲评。
-
-教师端的每个动作都直接对应教师组会用到的操作，日常只需要改 ``config/competition.yaml``
-与 ``competition/research/params.py``，不需要动这里的代码。
-"""
+"""教师端：总览、互评分配、主观榜重拟合、去噪退化参数、运行设置、导出、作品讲评。"""
 from __future__ import annotations
 
 import logging
-from typing import Dict
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -14,13 +11,126 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.views.decorators.http import require_GET, require_POST
 
-from competition.config import load_config
+from competition.config import TaskSpec, load_config
+from competition.imaging import load_rgb_u8, reference_size
 from competition.models import AppSetting, Profile, Submission
-from competition.services import export as export_service
+from competition.research import degradation, params, sources
+from competition.services import data_prep, export as export_service
 from competition.services import leaderboard, reviews
-from competition.views.base import render_page
+from competition.views.base import public_image_urls, render_page
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_bounded_float(
+    raw: Optional[str], label: str, lo: float, hi: float, default: float
+) -> float:
+    text = (raw or "").strip()
+    if text == "":
+        return default
+    try:
+        val = float(text)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label}必须是数字。") from exc
+    if val < lo or val > hi:
+        raise ValueError(f"{label}需在 {lo:g}–{hi:g} 之间。")
+    return val
+
+
+def _parse_bounded_int(
+    raw: Optional[str], label: str, lo: int, hi: int, default: int
+) -> int:
+    text = (raw or "").strip()
+    if text == "":
+        return default
+    try:
+        val = int(text)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label}必须是整数。") from exc
+    if val < lo or val > hi:
+        raise ValueError(f"{label}需在 {lo}–{hi} 之间。")
+    return val
+
+
+def _image_initial_psnr(
+    task: TaskSpec, key: str, manifest_entry: Dict[str, Any]
+) -> Optional[float]:
+    val = manifest_entry.get("initial_psnr")
+    if isinstance(val, (int, float)):
+        return float(val)
+    pub = task.public_image(key)
+    gt = task.ground_truth(key)
+    if pub.exists() and gt.exists():
+        try:
+            return round(degradation.psnr_of_pair(load_rgb_u8(pub), load_rgb_u8(gt)), 2)
+        except Exception:  # noqa: BLE001
+            return None
+    return None
+
+
+def _denoise_panel_context(config, setting: AppSetting) -> Optional[Dict[str, Any]]:
+    denoise = config.task("denoise")
+    if denoise is None:
+        return None
+
+    manifest = data_prep.load_manifest()
+    sources_meta = manifest.get("sources") or {}
+    crop_size = data_prep.effective_crop_size(setting)
+    sidd_scenes = sources.list_sidd_scenes(Path(params.DEFAULT_SIDD_ROOT))
+
+    images: List[Dict[str, Any]] = []
+    for idx, img in enumerate(denoise.images):
+        spec = data_prep.effective_degradation(img, setting)
+        m_entry = dict(sources_meta.get(img.key) or {})
+        kind = str(spec.get("kind", "gaussian") or "gaussian").strip().lower()
+        default_scene = (
+            data_prep.DEFAULT_PREFER_SCENES[idx]
+            if idx < len(data_prep.DEFAULT_PREFER_SCENES)
+            else ""
+        )
+        scene = str(spec.get("scene") or m_entry.get("scene") or default_scene)
+        pub_path = denoise.public_image(img.key)
+        urls = public_image_urls(denoise.slug, img.key, pub_path)
+        baselines = list(
+            Submission.objects.filter(
+                task=denoise.slug, image_key=img.key, is_baseline=True
+            ).order_by("-rank_value")
+        )
+        images.append(
+            {
+                "spec": img,
+                "exists": pub_path.exists(),
+                "url": urls["url"],
+                "thumb_url": urls["thumb_url"],
+                "size": reference_size(denoise, img.key),
+                "initial_psnr": _image_initial_psnr(denoise, img.key, m_entry),
+                "description": degradation.describe_degradation(spec),
+                "baselines": baselines,
+                "values": {
+                    "kind": kind,
+                    "scene": scene,
+                    "sigma": float(spec.get("sigma", params.SYNTHETIC_SIGMA)),
+                    "amount": float(spec.get("amount", params.SALT_PEPPER_AMOUNT)),
+                    "salt_ratio": float(spec.get("salt_ratio", params.SALT_PEPPER_RATIO)),
+                    "peak": float(spec.get("peak", params.POISSON_PEAK)),
+                    "speckle_sigma": float(spec.get("speckle_sigma", params.SPECKLE_SIGMA)),
+                    "blur_sigma": float(spec.get("blur_sigma", params.BLUR_SIGMA)),
+                    "seed": int(spec.get("seed", params.SYNTHETIC_SEED)),
+                },
+            }
+        )
+
+    return {
+        "task": denoise,
+        "crop_size": crop_size,
+        "kinds": degradation.degradation_choices(),
+        "sidd_scenes": sidd_scenes,
+        "images": images,
+        "has_override": bool(data_prep.get_overrides(setting)),
+        "student_submissions": Submission.objects.filter(
+            task=denoise.slug, is_baseline=False
+        ).count(),
+    }
 
 
 @staff_member_required
@@ -113,8 +223,116 @@ def staff_dashboard(request: HttpRequest):
             "total_weights": total_weights,
             "total_mode": total_mode,
             "total_modes": leaderboard.TOTAL_MODES,
+            "denoise_panel": _denoise_panel_context(config, setting),
         },
     )
+
+
+@staff_member_required
+@require_POST
+def staff_degradation(request: HttpRequest):
+    """修改去噪退化算子与参数，并按需重生成题目图与基线。"""
+    config = load_config()
+    denoise = config.task("denoise")
+    if denoise is None:
+        messages.error(request, "配置中没有去噪任务。")
+        return redirect("staff_dashboard")
+
+    setting = AppSetting.get()
+    action = request.POST.get("action", "apply")
+    rescore_existing = request.POST.get("rescore_existing") == "on"
+
+    if action == "reset":
+        setting.degradation_overrides = {}
+        setting.save(update_fields=["degradation_overrides", "updated_at"])
+        try:
+            summary = data_prep.regenerate_denoise_from_staff(
+                rescore_existing=rescore_existing
+            )
+        except data_prep.DataPrepError as exc:
+            messages.warning(request, f"已恢复 yaml 默认参数，但重生成图像失败：{exc}")
+            return redirect("staff_dashboard")
+        detail = "；".join(
+            f"{r['key']} 初始 PSNR {r['initial_psnr']:.2f} dB"
+            for r in summary["results"]
+            if not r.get("skipped")
+        )
+        messages.success(
+            request,
+            f"已恢复 yaml 默认退化参数并重新生成去噪题面（{detail}），已重算 {summary['baseline_count']} 条基线。",
+        )
+        return redirect("staff_dashboard")
+
+    try:
+        crop_size = _parse_bounded_int(
+            request.POST.get("crop_size"), "裁切边长", 128, 1536, params.CROP_SIZE
+        )
+        per_image: Dict[str, Dict[str, Any]] = {}
+        for img in denoise.images:
+            k = img.key
+            kind = (request.POST.get(f"kind_{k}") or "").strip().lower()
+            if kind not in degradation.DENOISE_KINDS:
+                raise ValueError(f"{k} 的退化类型无效。")
+            scene = (request.POST.get(f"scene_{k}") or "").strip()
+            entry: Dict[str, Any] = {
+                "kind": kind,
+                "sigma": _parse_bounded_float(
+                    request.POST.get(f"sigma_{k}"), f"{k} 高斯标准差 σ", 0.0, 150.0, params.SYNTHETIC_SIGMA
+                ),
+                "amount": _parse_bounded_float(
+                    request.POST.get(f"amount_{k}"), f"{k} 椒盐密度", 0.0, 0.8, params.SALT_PEPPER_AMOUNT
+                ),
+                "salt_ratio": _parse_bounded_float(
+                    request.POST.get(f"salt_ratio_{k}"), f"{k} 白点占比", 0.0, 1.0, params.SALT_PEPPER_RATIO
+                ),
+                "peak": _parse_bounded_float(
+                    request.POST.get(f"peak_{k}"), f"{k} 泊松峰值 peak", 1.0, 500.0, params.POISSON_PEAK
+                ),
+                "speckle_sigma": _parse_bounded_float(
+                    request.POST.get(f"speckle_sigma_{k}"), f"{k} 斑点标准差", 0.0, 2.0, params.SPECKLE_SIGMA
+                ),
+                "blur_sigma": _parse_bounded_float(
+                    request.POST.get(f"blur_sigma_{k}"), f"{k} 模糊核 σ_b", 0.0, 10.0, params.BLUR_SIGMA
+                ),
+                "seed": _parse_bounded_int(
+                    request.POST.get(f"seed_{k}"), f"{k} 随机种子", 0, 2_147_483_647, params.SYNTHETIC_SEED
+                ),
+            }
+            if scene:
+                entry["scene"] = scene
+            per_image[k] = entry
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("staff_dashboard")
+
+    setting.degradation_overrides = {"crop_size": crop_size, "images": per_image}
+    setting.save(update_fields=["degradation_overrides", "updated_at"])
+
+    if action == "save_only":
+        messages.success(
+            request,
+            "去噪退化参数已保存。点击「保存并重新生成题目图」后才会更新输入图、参考图与基线。",
+        )
+        return redirect("staff_dashboard")
+
+    try:
+        summary = data_prep.regenerate_denoise_from_staff(
+            rescore_existing=rescore_existing
+        )
+    except data_prep.DataPrepError as exc:
+        messages.error(request, f"参数已保存，但生成题目图失败：{exc}")
+        return redirect("staff_dashboard")
+
+    parts = [
+        f"{r['key']}（{r['description']}，初始 PSNR {r['initial_psnr']:.2f} dB）"
+        for r in summary["results"]
+        if not r.get("skipped")
+    ]
+    msg = "已更新退化参数并生成题目图：" + "；".join(parts) + f"；已重算 {summary['baseline_count']} 条去噪基线。"
+    if rescore_existing:
+        msg += f" 已有学生提交重算：成功 {summary['rescored_ok']}，失败 {summary['rescored_fail']}。"
+    messages.success(request, msg)
+    return redirect("staff_dashboard")
 
 
 @staff_member_required
@@ -189,7 +407,7 @@ def staff_refresh_subjective(request: HttpRequest):
 @staff_member_required
 @require_POST
 def staff_settings(request: HttpRequest):
-    """教师面板的参数设置：互评份数与注册开关。"""
+    """教师面板的参数设置：互评份数、总排名权重与注册开关。"""
     config = load_config()
     setting = AppSetting.get()
     section = request.POST.get("section")

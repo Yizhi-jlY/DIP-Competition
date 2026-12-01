@@ -192,6 +192,169 @@
       </form>
     </div>
 
+    {% if denoise_panel %}
+    <div class="card card-pad" id="denoiseDegradationCard">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+        <h3 style="margin:0 0 6px;font-size:16px">去噪退化算子与数据生成</h3>
+        {% if denoise_panel.has_override %}<span class="badge warn">已覆盖 yaml 默认设置</span>{% else %}<span class="badge">使用 yaml 默认设置</span>{% endif %}
+      </div>
+      <p class="small muted" style="margin:0 0 12px">
+        可直接调整去噪两张题图（D01 / D02）的退化类型、噪声强度、裁切尺寸与 SIDD 源场景。
+        点击「保存并重新生成题目图」后将立即生成输入图与参考图并重算全部去噪基线。
+      </p>
+
+      {% if denoise_panel.student_submissions %}
+      <div class="alert warn" style="margin-bottom:12px">
+        当前去噪任务已有 <strong>{{ denoise_panel.student_submissions }}</strong> 条学生提交；若修改退化参数或裁切尺寸，建议同步重算已有提交或通知学生重新提交。
+      </div>
+      {% endif %}
+
+      <form method="post" action="{% url 'staff_degradation' %}" id="degradationForm">
+        {% csrf_token %}
+        <div class="check-row" style="align-items:center">
+          <label class="check">
+            <span class="small muted">裁切边长（px）</span>
+            <input class="input small mono" type="number" name="crop_size"
+                   value="{{ denoise_panel.crop_size }}" min="128" max="1536" step="16"
+                   style="width:96px;margin-left:6px">
+          </label>
+          <span class="small muted">（SIDD 原图裁取的方形边长，默认 768；缩小裁切可让像素级噪声更直观）</span>
+        </div>
+
+        <div class="deg-grid">
+          {% for item in denoise_panel.images %}
+          <div class="deg-card" data-image-key="{{ item.spec.key }}">
+            <div class="deg-head">
+              <div class="deg-thumb">
+                {% if item.exists %}
+                  <a href="{{ item.url }}" target="_blank" title="点击查看 1:1 无损输入图">
+                    <img src="{{ item.thumb_url }}" alt="{{ item.spec.key }}">
+                  </a>
+                {% else %}
+                  <span class="small muted">缺失</span>
+                {% endif %}
+              </div>
+              <div style="min-width:0;flex:1">
+                <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+                  <strong>{{ item.spec.key }} · {{ item.spec.label }}</strong>
+                  {% if item.exists %}
+                  <a class="small" href="{{ item.url }}" target="_blank">1:1 原图</a>
+                  {% endif %}
+                </div>
+                <div class="small muted" style="margin-top:2px">{{ item.description }}</div>
+                <div class="small mono muted" style="margin-top:4px">
+                  {% if item.size %}{{ item.size.0 }}×{{ item.size.1 }} · {% endif %}
+                  初始 PSNR {% if item.initial_psnr != None %}<strong>{{ item.initial_psnr|floatformat:2 }} dB</strong>{% else %}—{% endif %}
+                </div>
+              </div>
+            </div>
+
+            <div class="deg-fields">
+              <div class="deg-field full">
+                <label for="kind_{{ item.spec.key }}">退化算子</label>
+                <select class="input small js-deg-kind" name="kind_{{ item.spec.key }}" id="kind_{{ item.spec.key }}" data-key="{{ item.spec.key }}">
+                  {% for k in denoise_panel.kinds %}
+                  <option value="{{ k.kind }}" data-params="{{ k.params|join:',' }}" {% if item.values.kind == k.kind %}selected{% endif %}>
+                    {{ k.label }}（{{ k.kind }}）
+                  </option>
+                  {% endfor %}
+                </select>
+              </div>
+
+              <div class="deg-field full">
+                <label for="scene_{{ item.spec.key }}">SIDD 源场景</label>
+                {% if denoise_panel.sidd_scenes %}
+                <select class="input small mono" name="scene_{{ item.spec.key }}" id="scene_{{ item.spec.key }}">
+                  {% for s in denoise_panel.sidd_scenes %}
+                  <option value="{{ s }}" {% if item.values.scene == s %}selected{% endif %}>{{ s }}</option>
+                  {% endfor %}
+                </select>
+                {% else %}
+                <input class="input small mono" type="text" name="scene_{{ item.spec.key }}" id="scene_{{ item.spec.key }}" value="{{ item.values.scene }}">
+                {% endif %}
+              </div>
+
+              <div class="deg-field" data-param-for="{{ item.spec.key }}" data-param="sigma">
+                <label for="sigma_{{ item.spec.key }}">高斯标准差 σ（0–150）</label>
+                <input class="input small mono" type="number" name="sigma_{{ item.spec.key }}" id="sigma_{{ item.spec.key }}"
+                       value="{{ item.values.sigma }}" min="0" max="150" step="1">
+              </div>
+
+              <div class="deg-field" data-param-for="{{ item.spec.key }}" data-param="amount">
+                <label for="amount_{{ item.spec.key }}">椒盐比例 amount（0–0.8）</label>
+                <input class="input small mono" type="number" name="amount_{{ item.spec.key }}" id="amount_{{ item.spec.key }}"
+                       value="{{ item.values.amount }}" min="0" max="0.8" step="0.01">
+              </div>
+
+              <div class="deg-field" data-param-for="{{ item.spec.key }}" data-param="salt_ratio">
+                <label for="salt_ratio_{{ item.spec.key }}">白点占比 salt_ratio（0–1）</label>
+                <input class="input small mono" type="number" name="salt_ratio_{{ item.spec.key }}" id="salt_ratio_{{ item.spec.key }}"
+                       value="{{ item.values.salt_ratio }}" min="0" max="1" step="0.05">
+              </div>
+
+              <div class="deg-field" data-param-for="{{ item.spec.key }}" data-param="peak">
+                <label for="peak_{{ item.spec.key }}">泊松峰值 peak（越小越噪）</label>
+                <input class="input small mono" type="number" name="peak_{{ item.spec.key }}" id="peak_{{ item.spec.key }}"
+                       value="{{ item.values.peak }}" min="1" max="500" step="1">
+              </div>
+
+              <div class="deg-field" data-param-for="{{ item.spec.key }}" data-param="speckle_sigma">
+                <label for="speckle_sigma_{{ item.spec.key }}">斑点标准差 σ_s（0–2）</label>
+                <input class="input small mono" type="number" name="speckle_sigma_{{ item.spec.key }}" id="speckle_sigma_{{ item.spec.key }}"
+                       value="{{ item.values.speckle_sigma }}" min="0" max="2" step="0.02">
+              </div>
+
+              <div class="deg-field" data-param-for="{{ item.spec.key }}" data-param="blur_sigma">
+                <label for="blur_sigma_{{ item.spec.key }}">模糊核 σ_b（0–10）</label>
+                <input class="input small mono" type="number" name="blur_sigma_{{ item.spec.key }}" id="blur_sigma_{{ item.spec.key }}"
+                       value="{{ item.values.blur_sigma }}" min="0" max="10" step="0.1">
+              </div>
+
+              <div class="deg-field" data-param-for="{{ item.spec.key }}" data-param="seed">
+                <label for="seed_{{ item.spec.key }}">随机种子 seed</label>
+                <input class="input small mono" type="number" name="seed_{{ item.spec.key }}" id="seed_{{ item.spec.key }}"
+                       value="{{ item.values.seed }}" min="0" step="1">
+              </div>
+            </div>
+
+            {% if item.baselines %}
+            <div class="deg-baselines small muted">
+              <span>当前基线：</span>
+              {% for b in item.baselines %}
+                <span class="mono">{{ b.baseline_method }} {{ b.rank_value|floatformat:2 }}</span>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+
+        {% if denoise_panel.student_submissions %}
+        <div class="check-row" style="margin-top:12px">
+          <label class="check">
+            <input type="checkbox" name="rescore_existing" checked>
+            <span>重新生成后，同时重算已有学生提交指标并刷新去噪客观榜</span>
+          </label>
+        </div>
+        {% endif %}
+
+        <div class="action-row" style="margin-top:14px">
+          <button class="btn small" type="submit" name="action" value="apply"
+                  onclick="return confirm('确认按当前参数重新生成去噪输入图、参考图并重算基线？');">
+            保存并重新生成题目图
+          </button>
+          <button class="btn ghost small" type="submit" name="action" value="save_only">仅保存参数</button>
+          {% if denoise_panel.has_override %}
+          <button class="btn ghost small" type="submit" name="action" value="reset"
+                  onclick="return confirm('确认清除后台覆盖设置，恢复 config/competition.yaml 默认退化参数并重新生成？');">
+            恢复 yaml 默认并重生成
+          </button>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+    {% endif %}
+
     <div class="card card-pad">
       <h3 style="margin:0 0 10px;font-size:16px">成绩与作品导出</h3>
       <div class="action-row">
@@ -254,4 +417,23 @@ python manage.py export_scores --out scores.csv</pre>
     </div>
   </aside>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    function syncParams(select) {
+      var key = select.dataset.key;
+      var opt = select.options[select.selectedIndex];
+      var allowed = (opt && opt.dataset.params ? opt.dataset.params.split(',') : []).filter(Boolean);
+      document.querySelectorAll('[data-param-for="' + key + '"]').forEach(function (box) {
+        box.hidden = allowed.indexOf(box.dataset.param) === -1;
+      });
+    }
+    document.querySelectorAll('.js-deg-kind').forEach(function (sel) {
+      sel.addEventListener('change', function () { syncParams(sel); });
+      syncParams(sel);
+    });
+  })();
+</script>
 {% endblock %}

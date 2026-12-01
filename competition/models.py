@@ -134,6 +134,9 @@ class AppSetting(models.Model):
         "总排名折算方式", max_length=8, blank=True, default=""
     )
 
+    # ---- 去噪退化算子与参数（空表示沿用 yaml 与 research/params.py） ----
+    degradation_overrides = models.JSONField("退化参数设置", default=dict, blank=True)
+
     reviews_allocated_at = models.DateTimeField("互评分配时间", null=True, blank=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)
 

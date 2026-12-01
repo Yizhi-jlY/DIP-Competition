@@ -15,7 +15,8 @@ from competition.config import get_task, load_config
 from competition.forms import UploadForm
 from competition.imaging import ImageValidationError, reference_size
 from competition.models import AppSetting, Submission
-from competition.services import leaderboard, reviews
+from competition.research import degradation
+from competition.services import data_prep, leaderboard, reviews
 from competition.services.phase import current_phase
 from competition.services.submissions import (
     SubmitError,
@@ -26,7 +27,7 @@ from competition.services.submissions import (
     final_submissions,
     latest_submissions,
 )
-from competition.views.base import render_page
+from competition.views.base import public_image_urls, render_page
 
 
 @login_required
@@ -109,17 +110,26 @@ def task_detail(request: HttpRequest, slug: str):
 
     images_ctx = []
     confirm_ctx = []
+    setting = AppSetting.get()
     for img in task.images:
         path = task.public_image(img.key)
+        urls = public_image_urls(task.slug, img.key, path)
         size = reference_size(task, img.key)
         sub = latest.get(img.key)
         used = attempts_used(request.user, task, img.key)
         pool = candidates(request.user, task, img.key)
         confirmed = finals.get(img.key)
+        note = (
+            degradation.describe_degradation(data_prep.effective_degradation(img, setting))
+            if data_prep.has_image_override(img.key, setting)
+            else img.note
+        )
         images_ctx.append(
             {
                 "spec": img,
-                "url": reverse("public_image", args=[task.slug, img.key]),
+                "note": note,
+                "url": urls["url"],
+                "thumb_url": urls["thumb_url"],
                 "exists": path.exists(),
                 "size": size,
                 "latest": sub,

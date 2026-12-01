@@ -4,6 +4,7 @@
 
 - :func:`render_page` —— 统一注入 ``tasks`` 后渲染模板；
 - :func:`file_response` / :func:`thumbnail` —— 图片与下载响应、缩略图落盘缓存；
+- :func:`public_image_urls` —— 生成带文件 mtime 版本号的公开图与缩略图 URL；
 - :func:`leaderboard_visible` —— 排行榜是否对当前用户公开。
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import Dict, Optional
 from django.conf import settings
 from django.http import FileResponse, Http404
 from django.shortcuts import render
+from django.urls import reverse
 
 from competition.config import load_config
 from competition.models import AppSetting
@@ -51,6 +53,21 @@ def file_response(
         resp["Content-Disposition"] = f'inline; filename="{filename}"'
     resp["Cache-Control"] = cache
     return resp
+
+
+def public_image_urls(task_slug: str, key: str, path: Path) -> Dict[str, str]:
+    """返回带 mtime 版本号的公开原图与缩略图 URL，避免重生成题目图后命中旧缓存。"""
+    base = reverse("public_image", args=[task_slug, key])
+    try:
+        ver = int(path.stat().st_mtime_ns // 1_000_000)
+    except OSError:
+        ver = 0
+    suffix = f"?v={ver}" if ver else ""
+    thumb_suffix = f"?w=thumb&v={ver}" if ver else "?w=thumb"
+    return {
+        "url": f"{base}{suffix}",
+        "thumb_url": f"{base}{thumb_suffix}",
+    }
 
 
 def thumbnail(src: Path, width: int = 640) -> Path:

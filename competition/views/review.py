@@ -12,7 +12,7 @@ from competition.config import load_config
 from competition.models import ReviewAssignment
 from competition.services import reviews
 from competition.services.phase import current_phase
-from competition.views.base import render_page
+from competition.views.base import public_image_urls, render_page
 
 
 @login_required
@@ -76,7 +76,7 @@ def review_view(request: HttpRequest):
         {
             **base_ctx,
             "assignment": assignment,
-            "original_url": reverse("public_image", args=[task.slug, assignment.image_key]),
+            "original_url": public_image_urls(task.slug, assignment.image_key, task.public_image(assignment.image_key))["url"],
             "left_url": reverse("review_image", args=[assignment.id, "left"]),
             "right_url": reverse("review_image", args=[assignment.id, "right"]),
             "percent": round(done / total * 100) if total else 0,

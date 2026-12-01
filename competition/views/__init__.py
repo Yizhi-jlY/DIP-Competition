@@ -32,6 +32,7 @@ from competition.views.staff import (
     export_submissions,
     staff_allocate,
     staff_dashboard,
+    staff_degradation,
     staff_gallery,
     staff_refresh_subjective,
     staff_settings,
@@ -62,6 +63,7 @@ __all__ = [
     "inputs_zip",
     # staff
     "staff_dashboard",
+    "staff_degradation",
     "staff_gallery",
     "staff_allocate",
     "staff_settings",

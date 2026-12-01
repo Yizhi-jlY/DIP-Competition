@@ -27,14 +27,14 @@
       <div class="image-card">
         <div class="thumb">
           {% if img.exists %}
-            <img src="{{ img.url }}?w=thumb" alt="{{ img.spec.label }}" width="640" height="640" decoding="async">
+            <img src="{{ img.thumb_url }}" alt="{{ img.spec.label }}" width="640" height="640" decoding="async">
           {% else %}
             <span class="muted small">输入图尚未准备</span>
           {% endif %}
         </div>
         <div class="body">
           <h4>{{ img.spec.label }}</h4>
-          <p>{{ img.spec.note }}</p>
+          <p>{{ img.note }}</p>
           <p class="small" style="margin-top:6px">
             {% if img.size %}尺寸 {{ img.size.0 }}×{{ img.size.1 }} · {% endif %}
             {% if img.is_final %}<span class="badge success">最终作品</span>
@@ -51,7 +51,14 @@
           {% endif %}
         </div>
         <div class="foot">
-          <a class="btn ghost small" href="{{ img.url }}" download>下载输入图</a>
+          <div class="action-row" style="margin-top:0;margin-bottom:8px">
+            <a class="btn ghost small" href="{{ img.url }}" download>下载输入图</a>
+            {% if img.exists %}
+            <button class="btn ghost small js-zoom-img" type="button"
+                    data-src="{{ img.url }}"
+                    data-title="{{ img.spec.key }} · {{ img.spec.label }}">1:1 原图查看</button>
+            {% endif %}
+          </div>
           {% if phase.submission_open %}
             {% if img.can_submit %}
             <form method="post" enctype="multipart/form-data" action="{% url 'task_detail' task.slug %}">
@@ -207,4 +214,54 @@
     </div>
   </aside>
 </div>
+
+<div class="img-modal" id="imgModal" hidden>
+  <div class="img-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="imgModalTitle">
+    <div class="img-modal-bar">
+      <strong id="imgModalTitle" class="small">原图预览</strong>
+      <div class="action-row" style="margin:0">
+        <button class="btn ghost small" type="button" id="imgModalToggle">1:1 像素模式</button>
+        <button class="btn small" type="button" id="imgModalClose">关闭</button>
+      </div>
+    </div>
+    <div class="img-modal-body actual" id="imgModalBody">
+      <img id="imgModalPreview" src="" alt="原图预览">
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var modal = document.getElementById('imgModal');
+    var img = document.getElementById('imgModalPreview');
+    var title = document.getElementById('imgModalTitle');
+    var body = document.getElementById('imgModalBody');
+    var toggle = document.getElementById('imgModalToggle');
+    var closeBtn = document.getElementById('imgModalClose');
+    if (!modal) return;
+
+    function syncLabel() {
+      toggle.textContent = body.classList.contains('actual') ? '适应窗口' : '1:1 像素模式';
+    }
+    document.querySelectorAll('.js-zoom-img').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        img.src = btn.dataset.src;
+        title.textContent = btn.dataset.title + '（无损原图 PNG）';
+        body.classList.add('actual');
+        syncLabel();
+        modal.hidden = false;
+      });
+    });
+    toggle.addEventListener('click', function () {
+      body.classList.toggle('actual');
+      syncLabel();
+    });
+    function close() { modal.hidden = true; img.src = ''; }
+    closeBtn.addEventListener('click', close);
+    modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !modal.hidden) close(); });
+  })();
+</script>
 {% endblock %}

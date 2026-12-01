@@ -249,6 +249,12 @@ class AppSettingAdmin(admin.ModelAdmin):
             ),
         }),
         ("匿名互评份数（按任务覆盖 yaml）", {"fields": ("review_counts",)}),
+        ("去噪退化算子（按图覆盖 yaml，需在教师面板点击重生成生效）", {
+            "fields": ("degradation_overrides",),
+            "description": (
+                "日常调整建议在教师面板「去噪退化算子与数据生成」操作，保存后会同步重新生成题目图与基线。"
+            ),
+        }),
         ("自助注册", {"fields": ("registration_open",)}),
         ("公告", {"fields": ("announcement",)}),
         ("系统", {"fields": ("reviews_allocated_at", "updated_at")}),

@@ -41,7 +41,7 @@ DECOLOR_PAIRS_PER_PIXEL: int = 10
 DECOLOR_SEED: int = 20140101
 
 # ======================================================================
-# 二、数据集构造（离线命令 `python manage.py prepare_data` 使用）
+# 二、数据集构造（`manage.py prepare_data` 与教师面板使用）
 # ======================================================================
 
 # 从 SIDD / CADIK 原始大图裁出的方形边长（像素）。
@@ -53,6 +53,23 @@ SYNTHETIC_SIGMA: float = 25.0
 
 # 合成噪声的随机种子。固定后每次重跑得到同一张含噪图。
 SYNTHETIC_SEED: int = 20261126
+
+# 椒盐（脉冲）噪声：被污染像素比例与白点（盐噪）占比
+SALT_PEPPER_AMOUNT: float = 0.08
+SALT_PEPPER_RATIO: float = 0.5
+
+# 泊松散粒噪声：光子峰值缩放因子，越小则散粒噪声越强
+POISSON_PEAK: float = 30.0
+
+# 乘性斑点噪声：Y = clip(X * (1 + N(0, σ²)), 0, 255)
+SPECKLE_SIGMA: float = 0.25
+
+# 高斯模糊退化核标准差（像素）
+BLUR_SIGMA: float = 1.5
+
+# 默认原始数据源路径
+DEFAULT_SIDD_ROOT: str = "/mnt/share/public/Datasets/SIDD"
+DEFAULT_CADIK_REL: str = "data/_sources/cadik/cadik08perceptualEvaluation-images"
 
 # ======================================================================
 # 三、汇总出口

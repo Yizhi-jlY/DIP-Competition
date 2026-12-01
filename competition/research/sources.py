@@ -1,7 +1,7 @@
 """原始数据源的定位与配对。
 
 只回答两个问题：**哪张图是哪张**、**它的干净参考是哪个文件**。
-不做裁切、不加噪、不写盘 —— 那些在 degradation.py 与 prepare_data 里。
+不做裁切、不加噪、不写盘 —— 那些在 degradation.py 与 data_prep 里。
 
 两个数据集：
     SIDD  Medium sRGB，每场景一个目录，内含 NOISY_010 / GT_010 等成对文件
@@ -46,6 +46,15 @@ def find_sidd_data(root: Path) -> Path:
         if data.is_dir():
             return data
     raise FileNotFoundError(f"在 {root} 下找不到 SIDD Medium sRGB 的 Data 目录")
+
+
+def list_sidd_scenes(root: Path) -> List[str]:
+    """列出 SIDD Data 目录下的全部场景名（按名称排序，目录不可用时返回空列表）。"""
+    try:
+        data_root = find_sidd_data(root)
+    except (FileNotFoundError, OSError):
+        return []
+    return sorted(p.name for p in data_root.iterdir() if p.is_dir())
 
 
 def _scene_files(folder: Path) -> Dict[str, Path]:

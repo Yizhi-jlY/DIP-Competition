@@ -33,6 +33,7 @@ from competition.views.staff import (
     staff_allocate,
     staff_dashboard,
     staff_degradation,
+    staff_energy,
     staff_gallery,
     staff_refresh_subjective,
     staff_settings,
@@ -64,6 +65,7 @@ __all__ = [
     # staff
     "staff_dashboard",
     "staff_degradation",
+    "staff_energy",
     "staff_gallery",
     "staff_allocate",
     "staff_settings",

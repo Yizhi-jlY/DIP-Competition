@@ -12,7 +12,8 @@ from django.contrib.auth.models import User
 from django.utils import timezone
 
 from competition.config import load_config
-from competition.models import Profile, Submission
+from competition.metrics import energy as energy_metric
+from competition.models import AppSetting, Profile, Submission
 from competition.services import leaderboard
 
 
@@ -78,6 +79,9 @@ def score_rows() -> List[Dict[str, str]]:
     combined = leaderboard.combined_by_student()
     total = leaderboard.total_by_student()
 
+    setting = AppSetting.get()
+    threshold_pct = float(setting.energy_threshold_pct)
+    check_mode = setting.energy_check_mode or "energy"
     finals: Dict[int, Dict[str, Submission]] = {}
     for sub in Submission.objects.filter(is_final=True, is_baseline=False).select_related("student"):
         finals.setdefault(sub.student_id, {})[f"{sub.task}:{sub.image_key}"] = sub
@@ -93,11 +97,19 @@ def score_rows() -> List[Dict[str, str]]:
         }
         if denoise:
             means_psnr, means_ssim = [], []
+            flagged_keys = []
             for img in denoise.images:
                 sub = finals.get(student.id, {}).get(f"{denoise.slug}:{img.key}")
                 metrics = sub.metrics if sub else {}
+                estats = (sub.energy_stats or {}) if sub else {}
+                flagged = energy_metric.is_energy_anomaly(estats, threshold_pct, check_mode)
+                if flagged:
+                    flagged_keys.append(img.key)
                 row[f"{img.key}_PSNR"] = _fmt(metrics.get("psnr"), 2)
                 row[f"{img.key}_SSIM"] = _fmt(metrics.get("ssim"), 4)
+                row[f"{img.key}_能量误差%"] = _fmt(estats.get("energy_err_pct"), 2)
+                row[f"{img.key}_像素和误差%"] = _fmt(estats.get("sum_err_pct"), 2)
+                row[f"{img.key}_能量预警"] = "疑似异常" if flagged else ""
                 for k, v in _final_columns(sub).items():
                     row[f"{img.key}_{k}"] = v
                 if metrics.get("psnr") is not None:
@@ -108,6 +120,7 @@ def score_rows() -> List[Dict[str, str]]:
             row["去噪平均PSNR"] = _fmt(dm.get("mean"), 2)
             row["去噪平均SSIM"] = _fmt(dm.get("tie"), 4)
             row["去噪名次"] = str(obj_rank.get(student.id, ""))
+            row["去噪能量预警"] = f"疑似异常({','.join(flagged_keys)})" if flagged_keys else ""
             sd = subj_denoise.get(student.id)
             row["去噪主观得分"] = _fmt(sd.score if sd else None, 2)
             row["去噪主观名次"] = str(sd.rank if sd else "")

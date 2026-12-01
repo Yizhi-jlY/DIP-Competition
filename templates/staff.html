@@ -355,6 +355,133 @@
     </div>
     {% endif %}
 
+    {% if energy_panel %}
+    <div class="card card-pad" id="energyAuditCard">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+        <h3 style="margin:0 0 6px;font-size:16px">防作弊检测 · 像素能量与像素值和对比</h3>
+        {% if energy_panel.anomaly_count %}
+          <span class="badge danger">疑似异常 {{ energy_panel.anomaly_count }} 份</span>
+        {% elif energy_panel.total_checked %}
+          <span class="badge success">已检测 {{ energy_panel.total_checked }} 份 · 全部正常</span>
+        {% else %}
+          <span class="badge">尚无能量统计</span>
+        {% endif %}
+      </div>
+      <p class="small muted" style="margin:0 0 12px">
+        针对去噪任务的三张图（<strong>真实参考图</strong>、<strong>退化/带噪输入图</strong>、<strong>学生处理后结果图</strong>）分别计算
+        像素值和（ΣI）与平方能量（ΣI²）。若结果图相对真实图的误差过大，可能存在大模型重绘或全局偏移作弊风险。
+      </p>
+
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data compact" style="min-width:0">
+          <thead>
+            <tr>
+              <th>题目图</th>
+              <th class="num">真实图 ΣI²</th>
+              <th class="num">退化带噪图 ΣI²</th>
+              <th class="num">带噪能量差</th>
+              <th class="num">真实图 ΣI</th>
+              <th class="num">退化带噪图 ΣI</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in energy_panel.reference_rows %}
+            <tr>
+              <td><strong>{{ r.spec.key }}</strong></td>
+              {% if r.ready %}
+              <td class="num mono small">{{ r.energy_gt|stringformat:".4e" }}</td>
+              <td class="num mono small">{{ r.energy_noisy|stringformat:".4e" }}</td>
+              <td class="num mono small">{{ r.noisy_energy_err_pct|floatformat:2 }}%</td>
+              <td class="num mono small">{{ r.sum_gt|stringformat:".4e" }}</td>
+              <td class="num mono small">{{ r.sum_noisy|stringformat:".4e" }}</td>
+              {% else %}
+              <td colspan="5" class="small muted">图像尚未就绪</td>
+              {% endif %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <form method="post" action="{% url 'staff_energy' %}">
+        {% csrf_token %}
+        <div class="check-row" style="align-items:center">
+          <label class="check">
+            <span class="small muted">主预警口径</span>
+            <select class="input small" name="energy_check_mode" style="margin-left:6px">
+              {% for value, text in energy_panel.check_modes.items %}
+              <option value="{{ value }}" {% if energy_panel.check_mode == value %}selected{% endif %}>{{ text }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="check">
+            <span class="small muted">误差预警阈值（%）</span>
+            <input class="input small mono" type="number" name="energy_threshold_pct"
+                   value="{{ energy_panel.threshold_pct }}" min="0.1" max="100" step="0.5"
+                   style="width:88px;margin-left:6px">
+          </label>
+        </div>
+        {% if energy_panel.missing_count %}
+        <div class="alert warn" style="margin-top:10px">
+          当前有 <strong>{{ energy_panel.missing_count }}</strong> 条历史去噪提交尚未记录能量统计，请点击下方「保存并重算全部去噪提交能量」完成补算。
+        </div>
+        {% endif %}
+        <div class="action-row">
+          <button class="btn small" type="submit" name="action" value="save">保存预警阈值</button>
+          <button class="btn ghost small" type="submit" name="action" value="recompute">保存并重算全部去噪提交能量</button>
+        </div>
+      </form>
+
+      {% if energy_panel.flagged_rows or energy_panel.top_rows %}
+      <div style="margin-top:16px">
+        <div class="small" style="font-weight:600;margin-bottom:6px">
+          {% if energy_panel.flagged_rows %}
+            超过阈值（&gt; {{ energy_panel.threshold_pct|floatformat:1 }}%）的最终作品（共 {{ energy_panel.flagged_rows|length }} 份）
+          {% else %}
+            已检测最终作品中误差最大的前 {{ energy_panel.top_rows|length }} 份（当前均在阈值内）
+          {% endif %}
+        </div>
+        <div class="table-wrap">
+          <table class="data compact" style="min-width:0">
+            <thead>
+              <tr>
+                <th>参赛者</th>
+                <th>图</th>
+                <th class="num">真实图 ΣI²</th>
+                <th class="num">输入图 ΣI²</th>
+                <th class="num">结果图 ΣI²</th>
+                <th class="num">能量误差</th>
+                <th class="num">像素和误差</th>
+                <th class="num">PSNR</th>
+                <th>状态 / 查看</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in energy_panel.flagged_rows|default:energy_panel.top_rows %}
+              <tr>
+                <td class="nowrap"><strong>{{ r.code }}</strong> <span class="small muted">{{ r.name }}</span></td>
+                <td class="mono">{{ r.sub.image_key }}</td>
+                <td class="num mono small">{{ r.stats.energy_gt|stringformat:".3e" }}</td>
+                <td class="num mono small">{{ r.stats.energy_noisy|stringformat:".3e" }}</td>
+                <td class="num mono small">{{ r.stats.energy_out|stringformat:".3e" }}</td>
+                <td class="num mono {% if r.anomaly %}danger{% endif %}"><strong>{{ r.stats.energy_err_pct|floatformat:2 }}%</strong></td>
+                <td class="num mono">{{ r.stats.sum_err_pct|floatformat:2 }}%</td>
+                <td class="num mono">{{ r.psnr|floatformat:2|default:"—" }}</td>
+                <td class="nowrap">
+                  {% if r.anomaly %}<span class="badge danger">疑似异常</span>{% else %}<span class="badge success">正常</span>{% endif %}
+                  <a class="small" href="{% url 'submission_image' r.sub.pk %}" target="_blank" style="margin-left:4px">看图</a>
+                  <a class="small muted" href="/admin/competition/submission/{{ r.sub.pk }}/change/" target="_blank" style="margin-left:4px">详情</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
     <div class="card card-pad">
       <h3 style="margin:0 0 10px;font-size:16px">成绩与作品导出</h3>
       <div class="action-row">

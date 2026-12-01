@@ -14,8 +14,9 @@ from django.views.decorators.http import require_GET, require_POST
 from competition.config import TaskSpec, load_config
 from competition.imaging import load_rgb_u8, reference_size
 from competition.models import AppSetting, Profile, Submission
+from competition.metrics import energy as energy_metric
 from competition.research import degradation, params, sources
-from competition.services import data_prep, export as export_service
+from competition.services import data_prep, export as export_service, scoring
 from competition.services import leaderboard, reviews
 from competition.views.base import public_image_urls, render_page
 
@@ -133,6 +134,104 @@ def _denoise_panel_context(config, setting: AppSetting) -> Optional[Dict[str, An
     }
 
 
+
+
+def _energy_panel_context(config, setting: AppSetting) -> Optional[Dict[str, Any]]:
+    denoise = config.task("denoise")
+    if denoise is None:
+        return None
+
+    threshold_pct = float(setting.energy_threshold_pct)
+    check_mode = (
+        setting.energy_check_mode
+        if setting.energy_check_mode in energy_metric.CHECK_MODES
+        else "energy"
+    )
+
+    reference_rows: List[Dict[str, Any]] = []
+    for img in denoise.images:
+        gt_path = denoise.ground_truth(img.key)
+        noisy_path = denoise.public_image(img.key)
+        row: Dict[str, Any] = {"spec": img, "ready": gt_path.exists() and noisy_path.exists()}
+        if row["ready"]:
+            try:
+                sum_gt, energy_gt = energy_metric.pixel_stats(load_rgb_u8(gt_path))
+                sum_noisy, energy_noisy = energy_metric.pixel_stats(load_rgb_u8(noisy_path))
+                row.update(
+                    {
+                        "sum_gt": sum_gt,
+                        "energy_gt": energy_gt,
+                        "sum_noisy": sum_noisy,
+                        "energy_noisy": energy_noisy,
+                        "noisy_energy_err_pct": (
+                            abs(energy_noisy - energy_gt) / energy_gt * 100.0
+                            if energy_gt > 0
+                            else 0.0
+                        ),
+                        "noisy_sum_err_pct": (
+                            abs(sum_noisy - sum_gt) / sum_gt * 100.0
+                            if sum_gt > 0
+                            else 0.0
+                        ),
+                    }
+                )
+            except Exception:  # noqa: BLE001
+                row["ready"] = False
+        reference_rows.append(row)
+
+    finals = (
+        Submission.objects.filter(
+            task=denoise.slug, is_baseline=False, is_final=True
+        )
+        .select_related("student", "student__profile")
+    )
+
+    audited: List[Dict[str, Any]] = []
+    total_checked = 0
+    for sub in finals:
+        estats = sub.energy_stats or {}
+        if not estats:
+            continue
+        total_checked += 1
+        anomaly = energy_metric.is_energy_anomaly(estats, threshold_pct, check_mode)
+        err_key = "sum_err_pct" if check_mode == "sum" else "energy_err_pct"
+        sort_val = max(
+            float(estats.get("energy_err_pct") or 0.0),
+            float(estats.get("sum_err_pct") or 0.0),
+        ) if check_mode == "both" else float(estats.get(err_key) or 0.0)
+        profile = getattr(sub.student, "profile", None)
+        audited.append(
+            {
+                "sub": sub,
+                "code": profile.contest_code if profile else (sub.student.username if sub.student_id else "—"),
+                "name": profile.real_name if profile else "—",
+                "stats": estats,
+                "psnr": (sub.metrics or {}).get("psnr"),
+                "anomaly": anomaly,
+                "sort_val": sort_val,
+            }
+        )
+
+    audited.sort(key=lambda r: r["sort_val"], reverse=True)
+    flagged_rows = [r for r in audited if r["anomaly"]]
+    missing_count = Submission.objects.filter(
+        task=denoise.slug, is_baseline=False, energy_stats={}
+    ).count()
+
+    return {
+        "threshold_pct": threshold_pct,
+        "check_mode": check_mode,
+        "check_modes": energy_metric.CHECK_MODES,
+        "reference_rows": reference_rows,
+        "total_finals": finals.count(),
+        "total_checked": total_checked,
+        "missing_count": missing_count,
+        "anomaly_count": len(flagged_rows),
+        "flagged_rows": flagged_rows,
+        "top_rows": audited[:12],
+    }
+
+
 @staff_member_required
 @require_GET
 def staff_dashboard(request: HttpRequest):
@@ -224,6 +323,7 @@ def staff_dashboard(request: HttpRequest):
             "total_mode": total_mode,
             "total_modes": leaderboard.TOTAL_MODES,
             "denoise_panel": _denoise_panel_context(config, setting),
+            "energy_panel": _energy_panel_context(config, setting),
         },
     )
 
@@ -332,6 +432,56 @@ def staff_degradation(request: HttpRequest):
     if rescore_existing:
         msg += f" 已有学生提交重算：成功 {summary['rescored_ok']}，失败 {summary['rescored_fail']}。"
     messages.success(request, msg)
+    return redirect("staff_dashboard")
+
+
+
+
+@staff_member_required
+@require_POST
+def staff_energy(request: HttpRequest):
+    """更新防作弊像素能量预警阈值，并按需补算/重算全部去噪提交的能量统计。"""
+    config = load_config()
+    setting = AppSetting.get()
+    action = request.POST.get("action", "save")
+
+    try:
+        threshold = _parse_bounded_float(
+            request.POST.get("energy_threshold_pct"),
+            "能量误差预警阈值(%)",
+            0.1,
+            100.0,
+            params.ENERGY_ERR_THRESHOLD_PCT,
+        )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("staff_dashboard")
+
+    mode = (request.POST.get("energy_check_mode") or "energy").strip().lower()
+    if mode not in energy_metric.CHECK_MODES:
+        messages.error(request, "能量检测主口径无效。")
+        return redirect("staff_dashboard")
+
+    setting.energy_threshold_pct = threshold
+    setting.energy_check_mode = mode
+    setting.save(update_fields=["energy_threshold_pct", "energy_check_mode", "updated_at"])
+
+    if action == "recompute":
+        denoise = config.task("denoise")
+        if denoise is None:
+            messages.error(request, "配置中没有去噪任务。")
+            return redirect("staff_dashboard")
+        ok, fail = scoring.backfill_energy_stats(denoise)
+        messages.success(
+            request,
+            f"已保存能量预警设置（{energy_metric.CHECK_MODES[mode]}，阈值 {threshold:g}%），"
+            f"并重算去噪提交能量：成功 {ok} 条，失败 {fail} 条。",
+        )
+    else:
+        messages.success(
+            request,
+            f"能量预警设置已保存（{energy_metric.CHECK_MODES[mode]}，阈值 {threshold:g}%）。",
+        )
     return redirect("staff_dashboard")
 
 

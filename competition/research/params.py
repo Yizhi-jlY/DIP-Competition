@@ -71,6 +71,9 @@ BLUR_SIGMA: float = 1.5
 DEFAULT_SIDD_ROOT: str = "/mnt/share/public/Datasets/SIDD"
 DEFAULT_CADIK_REL: str = "data/_sources/cadik/cadik08perceptualEvaluation-images"
 
+# 防作弊检测：学生去噪结果图相对真实参考图的最大允许能量误差（百分比）
+ENERGY_ERR_THRESHOLD_PCT: float = 5.0
+
 # ======================================================================
 # 三、汇总出口
 # ======================================================================

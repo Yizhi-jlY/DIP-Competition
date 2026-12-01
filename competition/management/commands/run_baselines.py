@@ -17,7 +17,7 @@ from PIL import Image
 from competition.config import load_config
 from competition.imaging import load_gray_u8, load_rgb_u8, save_png
 from competition.models import Submission
-from competition.research.evaluators import evaluate
+from competition.research.evaluators import evaluate, evaluate_energy
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +147,10 @@ class Command(BaseCommand):
                 except Exception as exc:  # noqa: BLE001
                     self.stderr.write(f"基线 {method} 评分失败：{exc}")
                     continue
+                try:
+                    energy_stats = evaluate_energy(task, img.key, out_path)
+                except Exception:  # noqa: BLE001
+                    energy_stats = {}
 
                 rel = out_path.relative_to(Path(settings.MEDIA_ROOT)).as_posix()
                 Submission.objects.update_or_create(
@@ -162,6 +166,7 @@ class Command(BaseCommand):
                         "channels": 1 if array.ndim == 2 else array.shape[2],
                         "size_bytes": out_path.stat().st_size,
                         "metrics": metrics,
+                        "energy_stats": energy_stats,
                         "rank_value": metrics.get(task.ranking_metric),
                         "is_final": True,
                         "scored_at": timezone.now(),

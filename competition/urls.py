@@ -33,6 +33,7 @@ urlpatterns = [
     path("staff/allocate/", views.staff_allocate, name="staff_allocate"),
     path("staff/settings/", views.staff_settings, name="staff_settings"),
     path("staff/degradation/", views.staff_degradation, name="staff_degradation"),
+    path("staff/energy/", views.staff_energy, name="staff_energy"),
     path("staff/subjective/", views.staff_refresh_subjective, name="staff_refresh_subjective"),
     path("export/scores.csv", views.export_scores, name="export_scores"),
     path("export/submissions.zip", views.export_submissions, name="export_submissions"),

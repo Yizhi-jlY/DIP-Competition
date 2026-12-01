@@ -67,6 +67,7 @@ class Submission(models.Model):
     size_bytes = models.PositiveIntegerField("文件大小", default=0)
 
     metrics = models.JSONField("评测指标", default=dict, blank=True)
+    energy_stats = models.JSONField("像素能量检测", default=dict, blank=True)
     rank_value = models.FloatField("排名指标值", null=True, blank=True)
     attempt = models.PositiveSmallIntegerField("第几次提交", default=1)
 
@@ -136,6 +137,12 @@ class AppSetting(models.Model):
 
     # ---- 去噪退化算子与参数（空表示沿用 yaml 与 research/params.py） ----
     degradation_overrides = models.JSONField("退化参数设置", default=dict, blank=True)
+
+    # ---- 防作弊：去噪结果与真实参考图的像素能量 / 像素值和对比 ----
+    energy_threshold_pct = models.FloatField("能量误差预警阈值(%)", default=5.0)
+    energy_check_mode = models.CharField(
+        "能量检测主口径", max_length=16, blank=True, default="energy"
+    )
 
     reviews_allocated_at = models.DateTimeField("互评分配时间", null=True, blank=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)

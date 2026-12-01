@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Dict
 
 from competition.config import TaskSpec, load_config
-from competition.metrics import decolor, denoise
+from competition.metrics import decolor, denoise, energy
 from competition.research import dataset
 
 
@@ -58,3 +58,17 @@ def evaluate(task: TaskSpec, image_key: str, result_path: Path) -> Dict[str, flo
         )
 
     raise ValueError(f"未知的 evaluator：{kind}（任务 {task.slug}）")
+
+
+def evaluate_energy(task: TaskSpec, image_key: str, result_path: Path) -> Dict[str, float]:
+    """对去噪提交计算 真实图/退化带噪图/结果图 的像素能量与像素值和对比。"""
+    if task.evaluator_kind() != "denoise":
+        return {}
+    image = dataset.plan(task, image_key)
+    if image.reference_path is None or not image.reference_path.exists():
+        return {}
+    if not image.input_path.exists():
+        return {}
+    return energy.evaluate_denoise_energy(
+        image.reference_path, image.input_path, result_path
+    )

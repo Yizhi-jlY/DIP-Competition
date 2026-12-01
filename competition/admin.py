@@ -18,6 +18,7 @@ from competition.models import (
     Submission,
     SubjectiveRanking,
 )
+from competition.metrics import energy as energy_metric
 from competition.services import leaderboard
 from competition.services.scoring import score_submission
 
@@ -61,7 +62,7 @@ class ProfileAdmin(admin.ModelAdmin):
 class SubmissionAdmin(admin.ModelAdmin):
     list_display = (
         "id", "task", "image_key", "owner", "attempt", "original_name",
-        "rank_display", "is_final", "finalized_at", "is_baseline", "created_at",
+        "rank_display", "energy_err_display", "energy_flag_display", "is_final", "finalized_at", "is_baseline", "created_at",
     )
     list_filter = ("task", "image_key", "is_final", "is_baseline", "baseline_method")
     search_fields = (
@@ -69,7 +70,7 @@ class SubmissionAdmin(admin.ModelAdmin):
         "student__profile__contest_code", "original_name",
     )
     readonly_fields = (
-        "metrics", "rank_value", "scored_at", "score_error", "created_at",
+        "metrics", "rank_value", "energy_stats", "scored_at", "score_error", "created_at",
         "finalized_at", "width", "height", "channels", "size_bytes", "preview",
     )
     autocomplete_fields = ("student",)
@@ -82,6 +83,20 @@ class SubmissionAdmin(admin.ModelAdmin):
     @admin.display(description="排名指标")
     def rank_display(self, obj):
         return "—" if obj.rank_value is None else f"{obj.rank_value:.4f}"
+
+    @admin.display(description="能量误差")
+    def energy_err_display(self, obj):
+        val = (obj.energy_stats or {}).get("energy_err_pct")
+        return "—" if not isinstance(val, (int, float)) else f"{val:.2f}%"
+
+    @admin.display(description="异常预警")
+    def energy_flag_display(self, obj):
+        setting = AppSetting.get()
+        if energy_metric.is_energy_anomaly(
+            obj.energy_stats, setting.energy_threshold_pct, setting.energy_check_mode
+        ):
+            return "⚠ 疑似异常"
+        return "—"
 
     @admin.display(description="预览")
     def preview(self, obj):
@@ -254,6 +269,10 @@ class AppSettingAdmin(admin.ModelAdmin):
             "description": (
                 "日常调整建议在教师面板「去噪退化算子与数据生成」操作，保存后会同步重新生成题目图与基线。"
             ),
+        }),
+        ("防作弊 · 像素能量检测", {
+            "fields": ("energy_threshold_pct", "energy_check_mode"),
+            "description": "energy_check_mode 可填 energy（平方能量 ΣI²）、sum（像素值和 ΣI）或 both。",
         }),
         ("自助注册", {"fields": ("registration_open",)}),
         ("公告", {"fields": ("announcement",)}),

@@ -699,3 +699,45 @@ class SingleDecolorReviewTests(TestCase):
             AppSetting.get().review_counts.get("decolor"),
             10 * len(decolor.images),
         )
+
+    def test_staff_schedule_override_and_reset(self):
+        teacher = User.objects.create_user(
+            username="teacher_sched", password="pass12345", is_staff=True
+        )
+        self.client.force_login(teacher)
+
+        bad = self.client.post(
+            reverse("staff_settings"),
+            {
+                "section": "schedule",
+                "schedule_action": "save",
+                "submission_open": "2026-12-02T10:00",
+                "submission_close": "2026-12-01T10:00",
+            },
+            follow=True,
+        )
+        self.assertEqual(bad.status_code, 200)
+        self.assertIsNone(AppSetting.get().submission_close)
+
+        ok = self.client.post(
+            reverse("staff_settings"),
+            {
+                "section": "schedule",
+                "schedule_action": "save",
+                "submission_open": "2026-12-01T08:00",
+                "submission_close": "2026-12-01T23:00",
+                "review_open": "2026-12-01T23:05",
+                "review_close": "2026-12-08T23:59",
+            },
+            follow=True,
+        )
+        self.assertEqual(ok.status_code, 200)
+        self.assertIsNotNone(AppSetting.get().submission_close)
+
+        reset = self.client.post(
+            reverse("staff_settings"),
+            {"section": "schedule", "schedule_action": "reset"},
+            follow=True,
+        )
+        self.assertEqual(reset.status_code, 200)
+        self.assertIsNone(AppSetting.get().submission_close)

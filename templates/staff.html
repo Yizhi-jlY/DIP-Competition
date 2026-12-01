@@ -545,8 +545,43 @@ python manage.py export_scores --out scores.csv</pre>
     </div>
 
     <div class="card card-pad">
-      <h3 style="margin:0 0 8px;font-size:16px">赛程调整</h3>
-      <p class="small muted">可在 <a href="/admin/competition/appsetting/1/change/" target="_blank">运行设置</a> 中临时覆盖提交/互评时间与排行榜公开状态，无需重启服务。</p>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+        <h3 style="margin:0 0 8px;font-size:16px">赛程调整</h3>
+        {% if has_schedule_override %}<span class="badge warn">已覆盖</span>{% else %}<span class="badge">yaml 默认</span>{% endif %}
+      </div>
+      <form method="post" action="{% url 'staff_settings' %}">
+        {% csrf_token %}
+        <input type="hidden" name="section" value="schedule">
+        <div class="deg-fields" style="grid-template-columns:1fr">
+          <div class="deg-field">
+            <label for="sched_sub_open">开放提交</label>
+            <input class="input small mono" type="datetime-local" id="sched_sub_open" name="submission_open"
+                   value="{{ effective_schedule.submission_open|date:'Y-m-d\TH:i' }}">
+          </div>
+          <div class="deg-field">
+            <label for="sched_sub_close">截止提交</label>
+            <input class="input small mono" type="datetime-local" id="sched_sub_close" name="submission_close"
+                   value="{{ effective_schedule.submission_close|date:'Y-m-d\TH:i' }}">
+          </div>
+          <div class="deg-field">
+            <label for="sched_rev_open">开放互评</label>
+            <input class="input small mono" type="datetime-local" id="sched_rev_open" name="review_open"
+                   value="{{ effective_schedule.review_open|date:'Y-m-d\TH:i' }}">
+          </div>
+          <div class="deg-field">
+            <label for="sched_rev_close">截止互评</label>
+            <input class="input small mono" type="datetime-local" id="sched_rev_close" name="review_close"
+                   value="{{ effective_schedule.review_close|date:'Y-m-d\TH:i' }}">
+          </div>
+        </div>
+        <div class="action-row">
+          <button class="btn small" type="submit" name="schedule_action" value="save">保存赛程</button>
+          {% if has_schedule_override %}
+          <button class="btn ghost small" type="submit" name="schedule_action" value="reset">恢复默认</button>
+          {% endif %}
+        </div>
+      </form>
+      <p class="small muted" style="margin:10px 0 0">保存后立即生效，无需重启；留空或「恢复默认」将使用 yaml 赛程。</p>
     </div>
   </aside>
 </div>

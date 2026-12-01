@@ -25,9 +25,9 @@ competition:
 
 schedule:
   submission_open: 2026-11-26T08:00:00
-  submission_close: 2026-12-10T23:59:59
-  review_open: 2026-12-11T08:00:00
-  review_close: 2026-12-17T23:59:59
+  submission_close: 2026-12-01T23:00:00
+  review_open: 2026-12-01T23:05:00
+  review_close: 2026-12-08T23:59:59
 
 tasks:
   - slug: denoise

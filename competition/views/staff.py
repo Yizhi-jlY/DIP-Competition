@@ -16,7 +16,10 @@ from competition.imaging import load_rgb_u8, reference_size
 from competition.models import AppSetting, Profile, Submission
 from competition.metrics import energy as energy_metric
 from competition.research import degradation, params, sources
-from competition.services import data_prep, export as export_service, scoring
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from django.utils import timezone
+from competition.services import data_prep, export as export_service, phase as phase_service, scoring
 from competition.services import leaderboard, reviews
 from competition.views.base import public_image_urls, render_page
 
@@ -333,6 +336,8 @@ def staff_dashboard(request: HttpRequest):
                 else (f"{review_rows[0]['task'].short_name}主观" if review_rows else "主观")
             ),
             "denoise_panel": _denoise_panel_context(config, setting),
+            "effective_schedule": phase_service.effective_schedule(config),
+            "has_schedule_override": any([setting.submission_open, setting.submission_close, setting.review_open, setting.review_close]),
             "energy_panel": _energy_panel_context(config, setting),
         },
     )
@@ -651,6 +656,64 @@ def staff_settings(request: HttpRequest):
             if setting.registration_open
             else "已关闭自助注册，注册页不再接受新账号。",
         )
+
+    elif section == "schedule":
+        if request.POST.get("schedule_action") == "reset":
+            setting.submission_open = None
+            setting.submission_close = None
+            setting.review_open = None
+            setting.review_close = None
+            setting.save(
+                update_fields=[
+                    "submission_open", "submission_close",
+                    "review_open", "review_close", "updated_at",
+                ]
+            )
+            messages.success(request, "已清除赛程覆盖，恢复 config/competition.yaml 默认时间。")
+            return redirect("staff_dashboard")
+
+        tz = ZoneInfo(config.timezone)
+
+        def parse_dt(field: str, label: str):
+            raw = (request.POST.get(field) or "").strip()
+            if not raw:
+                return None
+            try:
+                dt = datetime.fromisoformat(raw)
+            except ValueError as exc:
+                raise ValueError(f"{label}格式无效。") from exc
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=tz)
+            return dt
+
+        try:
+            s_open = parse_dt("submission_open", "开放提交时间")
+            s_close = parse_dt("submission_close", "截止提交时间")
+            r_open = parse_dt("review_open", "开放互评时间")
+            r_close = parse_dt("review_close", "截止互评时间")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+            return redirect("staff_dashboard")
+
+        if s_open and s_close and s_open >= s_close:
+            messages.error(request, "截止提交时间必须晚于开放提交时间。")
+            return redirect("staff_dashboard")
+        if r_open and r_close and r_open >= r_close:
+            messages.error(request, "截止互评时间必须晚于开放互评时间。")
+            return redirect("staff_dashboard")
+
+        setting.submission_open = s_open
+        setting.submission_close = s_close
+        setting.review_open = r_open
+        setting.review_close = r_close
+        setting.save(
+            update_fields=[
+                "submission_open", "submission_close",
+                "review_open", "review_close", "updated_at",
+            ]
+        )
+        messages.success(request, "赛程时间已更新并立即生效。")
+
     else:
         messages.error(request, "未知的设置项。")
 

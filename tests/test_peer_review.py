@@ -741,3 +741,53 @@ class SingleDecolorReviewTests(TestCase):
         )
         self.assertEqual(reset.status_code, 200)
         self.assertIsNone(AppSetting.get().submission_close)
+
+    def test_overlapping_submission_and_review_phase_allows_both(self):
+        from competition.services.phase import current_phase
+
+        setting = AppSetting.get()
+        now = timezone.now()
+        setting.submission_open = now - timedelta(hours=2)
+        setting.submission_close = now + timedelta(hours=4)
+        setting.review_open = now - timedelta(minutes=10)
+        setting.review_close = now + timedelta(days=3)
+        setting.save()
+
+        state = current_phase()
+        self.assertTrue(state.submission_open)
+        self.assertTrue(state.review_open)
+        self.assertEqual(state.label, "提交与互评进行中")
+
+    def test_incremental_allocation_preserves_existing_votes(self):
+        decolor = get_task("decolor")
+        c_rgb = np.asarray(Image.open(decolor.public_image("C01")))
+        users = []
+        for i in range(5):
+            user = User.objects.create_user(username=f"2026400{i}", password="pass12345")
+            Profile.objects.create(
+                user=user, student_id=f"2026400{i}", real_name=f"增量{i}",
+                contest_code=f"S40{i}", must_change_password=False,
+            )
+            gray = np.clip(c_rgb[:, :, 0].astype(int) + i * 5, 0, 255).astype(np.uint8)
+            sub = Submission(
+                student=user, task="decolor", image_key="C01", is_final=True,
+                width=gray.shape[1], height=gray.shape[0], channels=1,
+            )
+            sub.file.save(f"inc_{i}.png", SimpleUploadedFile("inc.png", png_bytes(gray, "L")), save=True)
+            score_submission(sub, decolor)
+            users.append(user)
+
+        # 先给前 4 位学生分配并投 1 票
+        first_4 = users[:4]
+        reviews.allocate_reviews(decolor, per_student=2, seed=1)
+        # 模拟第 5 位是后来新提交的：先删除第 5 位的分配以模拟“之前还没提交”
+        ReviewAssignment.objects.filter(reviewer=users[4], task="decolor").delete()
+        a0 = ReviewAssignment.objects.filter(reviewer=first_4[0], task="decolor").first()
+        reviews.record_vote(a0, "left")
+
+        summary = reviews.allocate_reviews(decolor, per_student=2, seed=2, replace=False)
+        self.assertEqual(summary["reviewers"], 1)
+        self.assertEqual(summary["assignments"], 2)
+        # 原有投票完好无损，新增学生也拿到了 2 条互评任务
+        self.assertTrue(ReviewAssignment.objects.filter(pk=a0.pk, comparison__isnull=False).exists())
+        self.assertEqual(ReviewAssignment.objects.filter(reviewer=users[4], task="decolor").count(), 2)

@@ -15,10 +15,10 @@
       教师尚未启用匿名互评。
     {% elif not_open %}
       当前阶段为「{{ phase.label }}」。互评将在 {{ schedule.review_open|date:"Y-m-d H:i" }} 开放，届时请回到本页完成两两比较。
-      两个任务分别互评，题目数量由教师在教师面板中设置。
+      请先确认去色最终作品，等待教师分配互评任务后即可开始评价。
     {% elif finished %}
       {% if all_done %}
-        感谢参与！两个任务的比较都已完成，主观排名会在互评截止后公布。
+        感谢参与！全部匿名比较均已完成，主观排名将在互评截止后公布。
       {% elif total %}
         本任务已完成 {{ done }} 次比较。{% if next_pending %}「{{ next_pending.task.short_name }}」还有 {{ next_pending.remaining }} 份待评。{% endif %}
       {% else %}

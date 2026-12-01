@@ -517,10 +517,11 @@ def staff_allocate(request: HttpRequest):
             return redirect("staff_dashboard")
         targets = [target]
 
+    replace = request.POST.get("mode", "replace") != "incremental"
     lines, problems = [], []
     for task in targets:
         try:
-            summary = reviews.allocate_reviews(task)
+            summary = reviews.allocate_reviews(task, replace=replace)
         except ValueError as exc:
             problems.append(str(exc))
             continue

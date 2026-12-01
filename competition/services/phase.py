@@ -76,9 +76,9 @@ def current_phase(config: Optional[Config] = None) -> PhaseState:
     if submission_open:
         return PhaseState(
             code="submission",
-            label="提交进行中",
+            label="提交与互评进行中" if review_open else "提交进行中",
             submission_open=True,
-            review_open=False,
+            review_open=review_open,
             submission_closed=False,
             next_deadline=s_close,
             next_deadline_label="距离提交截止",
@@ -87,12 +87,12 @@ def current_phase(config: Optional[Config] = None) -> PhaseState:
         # 没有配置截止时间时视为长期开放
         return PhaseState(
             code="submission",
-            label="提交进行中",
+            label="提交与互评进行中" if review_open else "提交进行中",
             submission_open=True,
-            review_open=False,
+            review_open=review_open,
             submission_closed=False,
-            next_deadline=None,
-            next_deadline_label="",
+            next_deadline=r_close if review_open else None,
+            next_deadline_label="距离互评截止" if review_open and r_close else "",
         )
     if review_open:
         return PhaseState(

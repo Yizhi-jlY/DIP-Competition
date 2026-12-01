@@ -75,12 +75,30 @@ def allocate_reviews(
         }
         reviewers.append((str(student_id), own_map[student_id]))
 
-    report = allocation.allocate(entries_by_image, reviewers, quotas, seed=seed)
+    initial_degree: Dict[Tuple[str, int], int] = {}
+    if not replace:
+        existing_rows = list(
+            ReviewAssignment.objects.filter(task=task.slug).values_list(
+                "reviewer_id", "image_key", "left_id", "right_id"
+            )
+        )
+        existing_reviewers = {str(r[0]) for r in existing_rows}
+        for _, img_k, left_id, right_id in existing_rows:
+            initial_degree[(img_k, left_id)] = initial_degree.get((img_k, left_id), 0) + 1
+            initial_degree[(img_k, right_id)] = initial_degree.get((img_k, right_id), 0) + 1
+        reviewers = [r for r in reviewers if r[0] not in existing_reviewers]
+        if not reviewers:
+            raise ValueError(f"{task.name}当前所有已确认作品的同学都已分配过互评任务，没有新增待分配学生。")
+        quotas = {r[0]: quotas[r[0]] for r in reviewers}
+
+    report = allocation.allocate(
+        entries_by_image, reviewers, quotas, seed=seed, initial_degree=initial_degree
+    )
 
     issues = allocation.validate(
         [(a.reviewer_key, a.image_key, a.a_id, a.b_id) for a in report.assignments],
         {str(k): v for k, v in own_map.items()},
-        expected_per_reviewer=per_student,
+        expected_per_reviewer=per_student if replace else None,
     )
 
     with transaction.atomic():

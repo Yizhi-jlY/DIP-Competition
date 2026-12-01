@@ -64,11 +64,18 @@
 
       <div class="action-row">
         {% for r in review_rows %}
-        <form method="post" action="{% url 'staff_allocate' %}"
-              onsubmit="return confirm('重新分配「{{ r.task.name }}」的互评任务？该任务已有的投票会被清除。');">
+        <form method="post" action="{% url 'staff_allocate' %}">
           {% csrf_token %}
           <input type="hidden" name="task" value="{{ r.task.slug }}">
-          <button class="btn ghost small" type="submit">分配「{{ r.task.short_name }}」</button>
+          <input type="hidden" name="mode" value="incremental">
+          <button class="btn small" type="submit">分配 / 补充「{{ r.task.short_name }}」（保留已有投票）</button>
+        </form>
+        <form method="post" action="{% url 'staff_allocate' %}"
+              onsubmit="return confirm('重新全量分配「{{ r.task.name }}」的互评任务？该任务已有的投票会被清除！');">
+          {% csrf_token %}
+          <input type="hidden" name="task" value="{{ r.task.slug }}">
+          <input type="hidden" name="mode" value="replace">
+          <button class="btn ghost small" type="submit">清空重分「{{ r.task.short_name }}」</button>
         </form>
         {% endfor %}
         {% if review_rows|length >= 2 %}

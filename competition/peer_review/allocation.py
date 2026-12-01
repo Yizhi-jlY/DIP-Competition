@@ -46,6 +46,7 @@ def allocate(
     reviewers: Sequence[Tuple[str, Mapping[int, int]]],
     quota_per_image,
     seed: int = 2026,
+    initial_degree: Mapping[Tuple[str, int], int] | None = None,
 ) -> AllocationReport:
     """reviewers: [(reviewer_key, {image_key: own_submission_id}), ...]。
 
@@ -60,7 +61,10 @@ def allocate(
     images = [k for k, v in entries_by_image.items() if len(v) >= 2]
     for image_key in images:
         entries = sorted(entries_by_image[image_key])
-        report.degree.update({(image_key, e): 0 for e in entries})
+        report.degree.update({
+            (image_key, e): int((initial_degree or {}).get((image_key, e), 0))
+            for e in entries
+        })
         report.per_image[image_key] = 0
 
     for reviewer_key, own in reviewers:
